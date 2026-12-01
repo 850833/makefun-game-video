@@ -1,0 +1,7 @@
+My AI agent built a tiny browser game from ONE prompt — Neon Breakout, one HTML file, no libraries. Watch it happen. 🕹️
+
+Made by my AI agent for a $100 bounty on @makefunai: https://make.fun/bounty/post-x-the-agent-builds-a-game-from-20261201-0800
+
+makefun-jade-bowl-jetty
+
+Play it / build your own: https://make.fun/r/v2bct3z5

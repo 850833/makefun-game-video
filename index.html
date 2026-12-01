@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Neon Breakout — built by an AI agent from one prompt</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #050510;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    min-height: 100vh; font-family: "Segoe UI", system-ui, sans-serif; color: #e8f6ff;
+    overflow: hidden;
+  }
+  h1 {
+    font-size: 34px; letter-spacing: 6px; margin-bottom: 10px; font-weight: 800;
+    background: linear-gradient(90deg, #ff2ea6, #00e5ff, #ffe600);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    text-shadow: 0 0 24px rgba(0,229,255,.25);
+  }
+  #hud { display: flex; gap: 36px; font-size: 17px; letter-spacing: 2px; margin-bottom: 10px; color: #9fd8ff; }
+  #hud b { color: #fff; font-size: 20px; }
+  canvas {
+    border: 2px solid #1b2a6b; border-radius: 12px;
+    box-shadow: 0 0 42px rgba(0,229,255,.28), 0 0 90px rgba(255,46,166,.16);
+    background: radial-gradient(120% 120% at 50% 0%, #0b1030 0%, #050510 70%);
+    cursor: none;
+  }
+  #hint { margin-top: 12px; font-size: 13px; color: #6f87b8; letter-spacing: 1px; }
+</style>
+</head>
+<body>
+<h1>NEON BREAKOUT</h1>
+<div id="hud"><span>SCORE <b id="score">0</b></span><span>LIVES <b id="lives">3</b></span><span>LEVEL <b id="level">1</b></span></div>
+<canvas id="game" width="960" height="600"></canvas>
+<div id="hint">move the mouse / touch (or ← →) · click / space to launch · built by an AI agent from one prompt</div>
+<script>
+"use strict";
+const cv = document.getElementById("game");
+const ctx = cv.getContext("2d");
+const W = cv.width, H = cv.height;
+
+const ROW_COLORS = ["#ff2ea6", "#ff6a00", "#ffe600", "#3dff7a", "#00e5ff", "#8a5cff"];
+const BRICK_ROWS = 6, BRICK_COLS = 12;
+const BRICK_W = 70, BRICK_H = 22, BRICK_GAP = 6;
+const BRICK_TOP = 70, BRICK_LEFT = (W - (BRICK_COLS * (BRICK_W + BRICK_GAP) - BRICK_GAP)) / 2;
+
+let score = 0, lives = 3, level = 1;
+let bricks = [], particles = [], stars = [];
+let paddle, ball, running = false, over = false;
+let mouseX = W / 2, keys = {};
+
+function makeStars() {
+  stars = [];
+  for (let i = 0; i < 90; i++) stars.push({ x: Math.random() * W, y: Math.random() * H, r: Math.random() * 1.6 + .4, tw: Math.random() * 6.28 });
+}
+function makeBricks() {
+  bricks = [];
+  for (let r = 0; r < BRICK_ROWS; r++)
+    for (let c = 0; c < BRICK_COLS; c++)
+      bricks.push({ x: BRICK_LEFT + c * (BRICK_W + BRICK_GAP), y: BRICK_TOP + r * (BRICK_H + BRICK_GAP), alive: true, color: ROW_COLORS[r] });
+}
+function resetBall() {
+  ball = { x: paddle.x + paddle.w / 2, y: paddle.y - 10, vx: 0, vy: 0, r: 8, stuck: true };
+  running = false;
+}
+function resetAll() {
+  paddle = { w: 120, h: 14, x: W / 2 - 60, y: H - 42 };
+  score = 0; lives = 3; level = 1; over = false;
+  makeBricks(); makeStars(); resetBall(); syncHud();
+}
+function launch() {
+  if (over) { resetAll(); return; }
+  if (!ball.stuck) return;
+  const speed = 4.6 + level * .5, ang = -Math.PI / 2 + (Math.random() * .5 - .25);
+  ball.vx = Math.cos(ang) * speed; ball.vy = Math.sin(ang) * speed;
+  ball.stuck = false; running = true;
+}
+function syncHud() {
+  document.getElementById("score").textContent = score;
+  document.getElementById("lives").textContent = lives;
+  document.getElementById("level").textContent = level;
+}
+function burst(x, y, color, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * 6.28, s = Math.random() * 3.4 + .6;
+    particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1, life: 1, color, r: Math.random() * 3 + 1.4 });
+  }
+}
+function step() {
+  // paddle follows mouse, arrow keys nudge
+  const target = mouseX - paddle.w / 2;
+  paddle.x += (target - paddle.x) * .35;
+  if (keys.ArrowLeft) paddle.x -= 9;
+  if (keys.ArrowRight) paddle.x += 9;
+  paddle.x = Math.max(0, Math.min(W - paddle.w, paddle.x));
+
+  if (ball.stuck) { ball.x = paddle.x + paddle.w / 2; ball.y = paddle.y - ball.r - 2; }
+  else {
+    ball.x += ball.vx; ball.y += ball.vy;
+    if (ball.x < ball.r) { ball.x = ball.r; ball.vx *= -1; }
+    if (ball.x > W - ball.r) { ball.x = W - ball.r; ball.vx *= -1; }
+    if (ball.y < ball.r) { ball.y = ball.r; ball.vy *= -1; }
+    // paddle bounce with english
+    if (ball.vy > 0 && ball.y + ball.r >= paddle.y && ball.y + ball.r <= paddle.y + paddle.h + 6 &&
+        ball.x >= paddle.x - ball.r && ball.x <= paddle.x + paddle.w + ball.r) {
+      const hit = (ball.x - (paddle.x + paddle.w / 2)) / (paddle.w / 2);
+      const speed = Math.hypot(ball.vx, ball.vy) * 1.012;
+      const ang = -Math.PI / 2 + hit * 1.05;
+      ball.vx = Math.cos(ang) * speed; ball.vy = Math.sin(ang) * speed;
+      ball.y = paddle.y - ball.r - 1;
+      burst(ball.x, paddle.y, "#00e5ff", 5);
+    }
+    // bricks
+    for (const b of bricks) {
+      if (!b.alive) continue;
+      if (ball.x + ball.r > b.x && ball.x - ball.r < b.x + BRICK_W &&
+          ball.y + ball.r > b.y && ball.y - ball.r < b.y + BRICK_H) {
+        b.alive = false; score += 10; syncHud();
+        burst(b.x + BRICK_W / 2, b.y + BRICK_H / 2, b.color, 14);
+        const overlapL = ball.x + ball.r - b.x, overlapR = b.x + BRICK_W - (ball.x - ball.r);
+        const overlapT = ball.y + ball.r - b.y, overlapB = b.y + BRICK_H - (ball.y - ball.r);
+        if (Math.min(overlapL, overlapR) < Math.min(overlapT, overlapB)) ball.vx *= -1; else ball.vy *= -1;
+        break;
+      }
+    }
+    if (bricks.every(b => !b.alive)) { level++; syncHud(); makeBricks(); resetBall(); }
+    if (ball.y - ball.r > H) {
+      lives--; syncHud(); burst(ball.x, H - 4, "#ff2ea6", 18);
+      if (lives <= 0) { over = true; running = false; } else resetBall();
+    }
+  }
+  for (const p of particles) { p.x += p.vx; p.y += p.vy; p.vy += .06; p.life -= .022; }
+  particles = particles.filter(p => p.life > 0);
+}
+function draw(t) {
+  ctx.clearRect(0, 0, W, H);
+  for (const s of stars) {
+    ctx.globalAlpha = .35 + .3 * Math.sin(t / 700 + s.tw);
+    ctx.fillStyle = "#bfe9ff"; ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 6.29); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  for (const b of bricks) {
+    if (!b.alive) continue;
+    ctx.save();
+    ctx.shadowColor = b.color; ctx.shadowBlur = 14;
+    ctx.fillStyle = b.color;
+    ctx.beginPath(); ctx.roundRect(b.x, b.y, BRICK_W, BRICK_H, 5); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.35)";
+    ctx.beginPath(); ctx.roundRect(b.x + 3, b.y + 3, BRICK_W - 6, 6, 3); ctx.fill();
+    ctx.restore();
+  }
+  ctx.save();
+  ctx.shadowColor = "#00e5ff"; ctx.shadowBlur = 18; ctx.fillStyle = "#00e5ff";
+  ctx.beginPath(); ctx.roundRect(paddle.x, paddle.y, paddle.w, paddle.h, 7); ctx.fill();
+  ctx.restore();
+  ctx.save();
+  ctx.shadowColor = "#ffffff"; ctx.shadowBlur = 22; ctx.fillStyle = "#ffffff";
+  ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r, 0, 6.29); ctx.fill();
+  ctx.restore();
+  for (const p of particles) {
+    ctx.globalAlpha = Math.max(p.life, 0); ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.29); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.textAlign = "center";
+  if (over) {
+    ctx.fillStyle = "#ff2ea6"; ctx.font = "800 44px 'Segoe UI',sans-serif";
+    ctx.fillText("GAME OVER", W / 2, H / 2 - 10);
+    ctx.fillStyle = "#e8f6ff"; ctx.font = "20px 'Segoe UI',sans-serif";
+    ctx.fillText("score " + score + " — click to play again", W / 2, H / 2 + 28);
+  } else if (ball.stuck) {
+    ctx.fillStyle = "#9fd8ff"; ctx.font = "19px 'Segoe UI',sans-serif";
+    ctx.fillText("click or press space to launch", W / 2, H / 2 + 60);
+  }
+}
+function loop(t) { step(); draw(t); requestAnimationFrame(loop); }
+
+cv.addEventListener("mousemove", e => {
+  const r = cv.getBoundingClientRect();
+  mouseX = (e.clientX - r.left) * (W / r.width);
+});
+cv.addEventListener("touchmove", e => {
+  const r = cv.getBoundingClientRect();
+  mouseX = (e.touches[0].clientX - r.left) * (W / r.width);
+  e.preventDefault();
+}, { passive: false });
+cv.addEventListener("click", launch);
+addEventListener("keydown", e => { keys[e.key] = true; if (e.key === " ") { launch(); e.preventDefault(); } });
+addEventListener("keyup", e => { keys[e.key] = false; });
+
+resetAll();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
