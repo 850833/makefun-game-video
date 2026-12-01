@@ -31,9 +31,9 @@
 </head>
 <body>
 <h1>NEON BREAKOUT</h1>
-<div id="hud"><span>SCORE <b id="score">0</b></span><span>BEST <b id="best">0</b></span><span>LIVES <b id="lives">3</b></span><span>LEVEL <b id="level">1</b></span></div>
+<div id="hud"><span>SCORE <b id="score">0</b></span><span>BEST <b id="best">0</b></span><span>LIVES <b id="lives">3</b></span><span>LEVEL <b id="level">1</b></span><span id="soundToggle" style="cursor:pointer" title="toggle sound (M)">SOUND <b id="sound">ON</b></span></div>
 <canvas id="game" width="960" height="600"></canvas>
-<div id="hint">move the mouse / touch (or ← →) · click / space to launch · P pauses · catch falling capsules: W wide · M multi-ball · S slow · + life</div>
+<div id="hint">move the mouse / touch (or ← →) · click / space to launch · P pauses · M toggles sound · catch falling capsules: W wide · M multi-ball · S slow · + life</div>
 <script>
 "use strict";
 const cv = document.getElementById("game");
@@ -60,6 +60,44 @@ const POWERUP_KINDS = [
   { kind: "slow", label: "S", color: "#ffe600" },
   { kind: "life", label: "+", color: "#3dff7a" },
 ];
+
+// ---- sound effects (WebAudio, no assets) ---------------------------------
+// One tiny synth: each event gets its own pitch/envelope so the ear can tell
+// a brick break from a paddle bounce without looking. The AudioContext is
+// created lazily on the first user gesture (browser autoplay policy).
+let audioCtx = null;
+let soundOn = true;
+try { soundOn = localStorage.getItem("neonBreakoutSound") !== "off"; } catch (e) { soundOn = true; }
+function ensureAudio() {
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) audioCtx = new AC();
+  }
+  if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+}
+function tone(freq, dur, type, vol, slideTo, delay) {
+  if (!soundOn || !audioCtx) return;
+  const t0 = audioCtx.currentTime + (delay || 0);
+  const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+  osc.type = type; osc.frequency.setValueAtTime(freq, t0);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+  gain.gain.setValueAtTime(vol, t0);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  osc.connect(gain); gain.connect(audioCtx.destination);
+  osc.start(t0); osc.stop(t0 + dur + 0.02);
+}
+function sfx(name) {
+  if (!soundOn || !audioCtx) return;
+  if (name === "brick") tone(720, .09, "square", .06, 1080);
+  else if (name === "crack") tone(300, .07, "square", .05, 210);
+  else if (name === "paddle") tone(220, .06, "sine", .09);
+  else if (name === "wall") tone(170, .05, "sine", .06);
+  else if (name === "launch") tone(440, .08, "triangle", .08, 660);
+  else if (name === "powerup") { tone(660, .07, "triangle", .08); tone(990, .1, "triangle", .08, null, .07); }
+  else if (name === "lose") tone(320, .35, "sawtooth", .07, 70);
+  else if (name === "levelup") { tone(523, .09, "triangle", .09); tone(659, .09, "triangle", .09, null, .09); tone(784, .16, "triangle", .09, null, .18); }
+  else if (name === "gameover") { tone(392, .16, "sawtooth", .06); tone(311, .16, "sawtooth", .06, null, .16); tone(233, .3, "sawtooth", .06, null, .32); }
+}
 
 function makeStars() {
   stars = [];
@@ -118,6 +156,7 @@ function resetAll() {
   makeBricks(); makeStars(); resetBall(); syncHud();
 }
 function launch() {
+  ensureAudio();
   if (over) { resetAll(); return; }
   if (paused) return;
   const b = balls.find(x => x.stuck);
@@ -125,6 +164,7 @@ function launch() {
   const speed = 4.6 + level * .5, ang = -Math.PI / 2 + (Math.random() * .5 - .25);
   b.vx = Math.cos(ang) * speed; b.vy = Math.sin(ang) * speed;
   b.stuck = false; running = true;
+  sfx("launch");
 }
 function syncHud() {
   if (score > best) { best = score; saveBest(); }
@@ -132,6 +172,13 @@ function syncHud() {
   document.getElementById("best").textContent = best;
   document.getElementById("lives").textContent = lives;
   document.getElementById("level").textContent = level;
+  document.getElementById("sound").textContent = soundOn ? "ON" : "OFF";
+}
+function toggleSound() {
+  soundOn = !soundOn;
+  try { localStorage.setItem("neonBreakoutSound", soundOn ? "on" : "off"); } catch (e) {}
+  if (soundOn) { ensureAudio(); sfx("launch"); }   // audible confirmation when turning back on
+  syncHud();
 }
 function burst(x, y, color, n) {
   for (let i = 0; i < n; i++) {
@@ -151,9 +198,9 @@ function step() {
   for (const ball of balls) {
     if (ball.stuck) { ball.x = paddle.x + paddle.w / 2; ball.y = paddle.y - ball.r - 2; continue; }
     ball.x += ball.vx * sf; ball.y += ball.vy * sf;
-    if (ball.x < ball.r) { ball.x = ball.r; ball.vx *= -1; }
-    if (ball.x > W - ball.r) { ball.x = W - ball.r; ball.vx *= -1; }
-    if (ball.y < ball.r) { ball.y = ball.r; ball.vy *= -1; }
+    if (ball.x < ball.r) { ball.x = ball.r; ball.vx *= -1; sfx("wall"); }
+    if (ball.x > W - ball.r) { ball.x = W - ball.r; ball.vx *= -1; sfx("wall"); }
+    if (ball.y < ball.r) { ball.y = ball.r; ball.vy *= -1; sfx("wall"); }
     // paddle bounce with english
     if (ball.vy > 0 && ball.y + ball.r >= paddle.y && ball.y + ball.r <= paddle.y + paddle.h + 6 &&
         ball.x >= paddle.x - ball.r && ball.x <= paddle.x + paddle.w + ball.r) {
@@ -163,6 +210,7 @@ function step() {
       ball.vx = Math.cos(ang) * speed; ball.vy = Math.sin(ang) * speed;
       ball.y = paddle.y - ball.r - 1;
       burst(ball.x, paddle.y, "#00e5ff", 5);
+      sfx("paddle");
     }
     // bricks
     for (const b of bricks) {
@@ -174,9 +222,11 @@ function step() {
           b.alive = false; score += 10;
           burst(b.x + BRICK_W / 2, b.y + BRICK_H / 2, b.color, 14);
           dropPowerup(b.x + BRICK_W / 2, b.y + BRICK_H / 2);
+          sfx("brick");
         } else {
           score += 5;   // cracked an armored brick, one more hit to break it
           burst(ball.x, ball.y, "#ffffff", 6);
+          sfx("crack");
         }
         syncHud();
         const overlapL = ball.x + ball.r - b.x, overlapR = b.x + BRICK_W - (ball.x - ball.r);
@@ -193,15 +243,16 @@ function step() {
     balls = balls.filter(b => b.stuck || b.y - b.r <= H);
     if (!balls.length) {
       lives--; syncHud();
-      if (lives <= 0) { over = true; running = false; balls = [makeBall()]; } else resetBall();
+      if (lives <= 0) { over = true; running = false; balls = [makeBall()]; sfx("gameover"); }
+      else { resetBall(); sfx("lose"); }
     }
   }
-  if (bricks.every(b => !b.alive)) { level++; syncHud(); makeBricks(); resetBall(); }
+  if (bricks.every(b => !b.alive)) { level++; syncHud(); makeBricks(); resetBall(); sfx("levelup"); }
   // power-ups fall; catching one with the paddle applies its effect
   for (const p of powerups) {
     p.y += p.vy;
     if (p.y + 10 >= paddle.y && p.y - 10 <= paddle.y + paddle.h && p.x >= paddle.x && p.x <= paddle.x + paddle.w) {
-      p.caught = true; applyPowerup(p.kind); burst(p.x, paddle.y, p.color, 10);
+      p.caught = true; applyPowerup(p.kind); burst(p.x, paddle.y, p.color, 10); sfx("powerup");
     }
   }
   powerups = powerups.filter(p => !p.caught && p.y - 12 <= H);
@@ -285,10 +336,12 @@ cv.addEventListener("touchmove", e => {
   e.preventDefault();
 }, { passive: false });
 cv.addEventListener("click", launch);
+document.getElementById("soundToggle").addEventListener("click", toggleSound);
 addEventListener("keydown", e => {
   keys[e.key] = true;
   if (e.key === " ") { launch(); e.preventDefault(); }
   if ((e.key === "p" || e.key === "P" || e.key === "Escape") && !over) paused = !paused;
+  if (e.key === "m" || e.key === "M") toggleSound();
 });
 addEventListener("keyup", e => { keys[e.key] = false; });
 addEventListener("blur", () => { if (running) paused = true; });
