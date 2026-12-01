@@ -134,6 +134,8 @@ class Game:
         self.py = 600 - 42
         self.stars = [(self.rng.uniform(0, 960), self.rng.uniform(0, 600), self.rng.uniform(.4, 2), self.rng.uniform(0, 6.28)) for _ in range(90)]
         self.particles = []
+        self.trail = []      # recent ball positions, oldest first, for the motion trail
+        self.popups = []     # floating "+10" score labels: [x, y, life, text]
         self.make_bricks()
         self.reset_ball()
 
@@ -150,6 +152,7 @@ class Game:
         self.bvx = self.bvy = 0.0
         self.stuck = True
         self.stuck_t = 0.0
+        self.trail = []
 
     def launch(self):
         speed = 4.6 + self.level * .5
@@ -198,6 +201,7 @@ class Game:
                     b[2] = False
                     self.score += 10
                     self.burst(b[0] + 35, b[1] + 11, b[3], 14)
+                    self.popups.append([b[0] + 35, b[1], 1.0, "+10"])
                     ol, orr = self.bx + 8 - b[0], b[0] + 70 - (self.bx - 8)
                     ot, ob = self.by + 8 - b[1], b[1] + 22 - (self.by - 8)
                     if min(ol, orr) < min(ot, ob):
@@ -224,6 +228,15 @@ class Game:
             p[3] += .06
             p[4] -= .022
         self.particles = [p for p in self.particles if p[4] > 0]
+        # motion trail: remember where the ball has been (cleared while stuck)
+        if not self.stuck:
+            self.trail.append((self.bx, self.by))
+            del self.trail[:-14]
+        # score popups drift up and fade out
+        for pop in self.popups:
+            pop[1] -= .9
+            pop[2] -= .02
+        self.popups = [pop for pop in self.popups if pop[2] > 0]
 
 
 def draw_game(g, t, overlay=None):
@@ -251,12 +264,25 @@ def draw_game(g, t, overlay=None):
     d.rounded_rectangle([px - 5, py - 5, px + g.pw * S + 5, py + g.ph * S + 5], 10, fill=CYAN + (70,))
     d.rounded_rectangle([px, py, px + g.pw * S, py + g.ph * S], 9, fill=CYAN + (255,))
     bx, by = ox + g.bx * S, oy + g.by * S
-    d.ellipse([bx - 20, by - 20, bx + 20, by + 20], fill=(255, 255, 255, 60))
+    # motion trail: oldest positions faintest and smallest
+    for i, (tx, ty) in enumerate(g.trail):
+        frac = (i + 1) / len(g.trail)
+        r = 3 + 9 * frac
+        d.ellipse([ox + tx * S - r, oy + ty * S - r, ox + tx * S + r, oy + ty * S + r],
+                  fill=(170, 230, 255, int(110 * frac)))
+    # layered glow around the ball
+    d.ellipse([bx - 32, by - 32, bx + 32, by + 32], fill=(255, 255, 255, 26))
+    d.ellipse([bx - 24, by - 24, bx + 24, by + 24], fill=(255, 255, 255, 44))
+    d.ellipse([bx - 18, by - 18, bx + 18, by + 18], fill=(255, 255, 255, 70))
     d.ellipse([bx - 12, by - 12, bx + 12, by + 12], fill=(255, 255, 255, 255))
     for p in g.particles:
         x, y = ox + p[0] * S, oy + p[1] * S
         r = p[6] * S
         d.ellipse([x - r, y - r, x + r, y + r], fill=p[5] + (int(255 * max(p[4], 0)),))
+    f_pop = font(FONT, 30)
+    for pop in g.popups:
+        d.text((ox + pop[0] * S, oy + pop[1] * S), pop[3], font=f_pop,
+               fill=YELLOW + (int(255 * max(pop[2], 0)),), anchor="mm")
     if overlay:
         d.rounded_rectangle([240, 880, W - 240, 1010], 16, fill=(5, 5, 16, 200), outline=(27, 42, 107), width=2)
         d.text((W // 2, 918), overlay[0], font=font(FONT, 40), fill=INK, anchor="mm")

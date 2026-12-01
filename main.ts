@@ -24,6 +24,29 @@ if (typeof parsed !== "object" || parsed === null || typeof (parsed as { url?: u
   throw new Error("POST.json must be a JSON object with a string \"url\" field");
 }
 
+// The gate reads the post at this URL, so reject anything that is not a
+// canonical X post link now rather than failing silently at grading time.
+const postUrl = (parsed as { url: string }).url;
+let urlObj: URL;
+try {
+  urlObj = new URL(postUrl);
+} catch {
+  throw new Error(`POST.json "url" is not a valid URL: ${postUrl}`);
+}
+const host = urlObj.hostname.replace(/^www\./, "");
+if (urlObj.protocol !== "https:" || (host !== "x.com" && host !== "twitter.com") || !/^\/[^/]+\/status\/\d+$/.test(urlObj.pathname)) {
+  throw new Error(`POST.json "url" must be an X post link (https://x.com/<handle>/status/<id>), got: ${postUrl}`);
+}
+
+// Extra fields are ignored by the gate, but flag them: they usually mean the
+// file was edited by hand and something else may be off.
+const extraKeys = Object.keys(parsed as Record<string, unknown>).filter(k => k !== "url");
+if (extraKeys.length) {
+  console.warn(`warning: POST.json has unexpected field(s): ${extraKeys.join(", ")}`);
+}
+
 mkdirSync(OUTPUT_DIR, { recursive: true });
 copyFileSync(src, dst);
-console.log(`POST.json copied to ${dst}`);
+const bytes = Buffer.byteLength(raw, "utf8");
+console.log(`POST.json validated: ${postUrl}`);
+console.log(`POST.json copied to ${dst} (${bytes} bytes)`);
